@@ -593,7 +593,9 @@ static int validate_change(struct cpuset *cur, struct cpuset *trial)
 	 * tasks.
 	 */
 	ret = -EBUSY;
-	if (is_cpu_exclusive(cur) &&
+	if ((is_partition_valid(cur) ||
+	     (!cgroup_subsys_on_dfl(cpuset_cgrp_subsys) &&
+	      is_cpu_exclusive(cur))) &&
 	    !cpuset_cpumask_can_shrink(cur->cpus_allowed,
 				       trial->cpus_allowed))
 		goto out;
@@ -3310,12 +3312,21 @@ static void cpuset_fork(struct task_struct *task)
 	same_cs = (cs == task_cs(current));
 	rcu_read_unlock();
 	if (same_cs) {
+		unsigned int seq;
+
 		if (cs == &top_cpuset)
 			return;
 		trace_android_rvh_cpuset_fork(task, &inherit_cpus);
 		if (!inherit_cpus)
 			set_cpus_allowed_ptr(task, current->cpus_ptr);
-		task->mems_allowed = current->mems_allowed;
+		/*
+		 * A cpuset.mems update can update current->mems_allowed
+		 * concurrently, so retry it again if it really happens.
+		 */
+		do {
+			seq = read_mems_allowed_begin();
+			task->mems_allowed = current->mems_allowed;
+		} while (read_mems_allowed_retry(seq));
 		return;
 	}
 

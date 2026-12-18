@@ -741,7 +741,7 @@ static void fuse_aio_complete(struct fuse_io_priv *io, int err, ssize_t pos)
 	if (!left && !io->blocking) {
 		ssize_t res = fuse_get_res_by_io(io);
 
-		if (res >= 0) {
+		if (res >= 0 && io->write) {
 			struct inode *inode = file_inode(io->iocb->ki_filp);
 			struct fuse_conn *fc = get_fuse_conn(inode);
 			struct fuse_inode *fi = get_fuse_inode(inode);
@@ -2458,6 +2458,10 @@ static int fuse_write_begin(struct file *file, struct address_space *mapping,
 	int err = -ENOMEM;
 
 	WARN_ON(!fc->writeback_cache);
+
+	fsize = i_size_read(mapping->host);
+	if (pos > fsize)
+		truncate_pagecache_range(mapping->host, fsize, pos - 1);
 
 	page = grab_cache_page_write_begin(mapping, index);
 	if (!page)
